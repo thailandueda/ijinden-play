@@ -749,6 +749,24 @@
       if (!m) return null;
       return P.field.some(x => x.faceUp && !x.silenced && cardOf(x).type === 'イジン' && hasTrait(cardOf(x), m[1])) ? Number(m[2]) : null;
     }
+    // 手札メニューの表示用：ハイケイ・マホウ使用時にレベルが下がるか（{ base, lv, why }、下がらなければ null）
+    function playLevelInfo(G, pi, card) {
+      const P = G.players[pi], base = card.level || 0, t = normTxt(card.rule_text);
+      if (card.type === 'ハイケイ') {
+        const lv = haikeiLevel(P, card, G);
+        if (lv === null || lv >= base) return null;
+        let why = '';
+        if (/戦場のハイケイのレベルの合計と同じだけ下がる/.test(t)) why = `戦場のハイケイの合計${G.players.reduce((n, Q) => n + Q.field.filter(x => x.faceUp && cardOf(x).type === 'ハイケイ').reduce((u, x) => u + (cardOf(x).level || 0), 0), 0)}`;
+        else if (/自分の手札の他のカード1つにつき1だけ下がる/.test(t)) why = `手札の他のカード${Math.max(0, P.hand.length - 1)}枚`;
+        else { const m = t.match(/自分の戦場に「([^」]+)」イジンがいれば/); if (m) why = `「${m[1]}」イジンがいる`; }
+        return { base, lv, why };
+      }
+      if (card.type === 'マホウ' && /これのマホウ使用に際し、これのレベルは、自分の手札の他のカード1つにつき1だけ下がる/.test(t)) {
+        const n = Math.max(0, P.hand.length - 1), lv = Math.max(0, base - n);
+        return lv < base ? { base, lv, why: `手札の他のカード${n}枚` } : null;
+      }
+      return null;
+    }
     function conditionProblems(P, card, red, G) {
       const { cap, colors } = manaInfo(P);
       const hl = card.type === 'ハイケイ' ? haikeiLevel(P, card, G) : null;
@@ -758,7 +776,7 @@
       const shoe = card.type === 'マホウ' ? (P.mana || []).filter(m => m.faceUp && /自分の手札のマホウは、レベルが(\d+)だけ増える/.test(cardOf(m).rule_text || '')).reduce((t, m) => t + Number(normTxt(cardOf(m).rule_text).match(/レベルが(\d+)だけ増える/)[1]), 0) : 0;
       const lv = (hl !== null ? Math.min(hl, card.level) : SR.effectiveLevel(card.level, red)) + shoe;
       const p = [];
-      if (lv > cap) p.push(red ? `レベル条件（Lv${card.level}→軽減後${lv} > 上限${cap}）` : `レベル条件（Lv${card.level} > 上限${cap}）`);
+      if (lv > cap) p.push(red || (hl !== null && lv < card.level) ? `レベル条件（Lv${card.level}→軽減後${lv} > 上限${cap}）` : `レベル条件（Lv${card.level} > 上限${cap}）`);
       // アルケミーストーン「この能力は魔力ゾーンで効果を発揮する。自分はイジン召喚に際し、色条件を満たしていなくても手札のカードを使える」
       const alchemy = card.type === 'イジン' && (P.mana || []).some(m => m.faceUp && /自分はイジン召喚に際し、色条件を満たしていなくても手札のカードを使える/.test(cardOf(m).rule_text || ''));
       const lack = alchemy ? [] : colorsOf(card).filter(ch => !colors.has(ch));
@@ -4228,7 +4246,7 @@
       declareAttack, declareBlocks, cpuAutoBlock, cpuStep, cpuChooseBlocks,
       manualNoIjin, manualEquip, manualUnequip, manualState, isIndestructible, annaOnField, eligibleAttackers, eligibleBlockers, requiredBlockers, canBlockAttacker, ijinUnblockable,
       playProblems, summonInfo, manaInfo, parseCard, kwOf, powerOf, attackPowerOf, blockPowerOf, canAct,
-      manualMove, manualTap, manualFlip, manualDraw, manualMill, manualRights, manualGuardianFromDeck, manualDestroy, manualPower, manualWin, winCardsOn,
+      manualMove, manualTap, manualFlip, manualDraw, manualMill, manualRights, manualGuardianFromDeck, manualDestroy, manualPower, manualWin, winCardsOn, playLevelInfo,
       arenaOn, triggerInfo, resolveAnna, resolvePending,
       effectPlan, cpuChooseAttack, equipCandidates, mulligan, resolveDeferred, tonkoOptions, useTonko, humanAutoPlan, endPhaseChoices, peekTop, resolveSteam, resolveSanso
     };

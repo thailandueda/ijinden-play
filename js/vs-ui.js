@@ -1235,8 +1235,9 @@
     } else if (['ハイケイ', 'マホウ'].includes(card.type)) {
       const prob = ENG.playProblems(G, 0, card);
       const base = { 'ハイケイ': 'ハイケイ使用', 'マホウ': 'マホウ使用' }[card.type];
+      const lvi = ENG.playLevelInfo(G, 0, card);   // レベルが下がる理由（大日本沿海輿地全図・連なる天守閣・アイオンなど）
       items.push({
-        label: base + (prob.length ? `（不可：${prob[0]}）` : ''),
+        label: base + (lvi ? `（Lv${lvi.base}→${lvi.lv}${lvi.why ? '：' + lvi.why : ''}）` : '') + (prob.length ? `（不可：${prob[0]}）` : ''),
         disabled: !can || prob.length > 0,
         fn: () => {
           if (card.type === 'ハイケイ') { if (run(ENG.useHaikei(G, 0, inst.uid)).ok) openCardDetail(card.id); }   // イジン召喚と同じく、設置したらカード詳細を表示
