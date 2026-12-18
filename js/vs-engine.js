@@ -593,6 +593,7 @@
         const need = Number(normTxt(cardOf(yochi).rule_text).match(/ハイケイの名前が戦場に(\d+)つ以上/)[1]);
         const names = new Set(G.players.flatMap(Q => Q.field.filter(x => x.faceUp && cardOf(x).type === 'ハイケイ').map(x => cardOf(x).name)));
         log(G, `　${cardOf(yochi).name}：戦場のハイケイの名前は${names.size}種類（${need}種類以上で勝利）`);
+        if (names.size < need) G.fx.push({ type: 'ability', pi, kind: 'mainStart', cardId: yochi.cardId, name: cardOf(yochi).name, text: `戦場のハイケイの名前は${names.size}種類（あと${need - names.size}種類で勝利）`, uid: yochi.uid, auto: true });
         if (names.size >= need) { win(G, pi, `${cardOf(yochi).name}の効果（ハイケイの名前が戦場に${names.size}種類）`); return; }
       }
       G.battleUsed = false;
@@ -1521,6 +1522,17 @@
       log(G, `【手動】${nm(G, pi)}の山札の上から${k}枚を墓地へ（山札残り${P.deck.length}枚）`);
       return { ok: true };
     }
+    // 手動：カード効果による勝利（大日本沿海輿地全図・ニュートンなど、自動で判定しきれなかったとき用）
+    function manualWin(G, pi, by) {
+      if (G.winner !== null) return fail('対戦はもう終わっています');
+      log(G, `【手動】${nm(G, pi)}がカードの効果でゲームに勝利しました${by ? `（${by}）` : ''}`);
+      win(G, pi, `${by ? by + 'の' : 'カードの'}効果（手動で処理）`);
+      return { ok: true };
+    }
+    // 戦場にある「ゲームに勝利する」能力を持つカード名（手動調整メニューの表示用）
+    function winCardsOn(G, pi) {
+      return [...new Set(G.players[pi].field.filter(x => x.faceUp && /ゲームに勝利する/.test(cardOf(x).rule_text || '')).map(x => cardOf(x).name))];
+    }
     function manualRights(G, pi, key, delta) {
       const P = G.players[pi];
       P[key] = Math.max(0, P[key] + delta);
@@ -1901,6 +1913,7 @@
         G.players[pi].field.slice().forEach(x => {
           if (!x.faceUp || x.silenced || !re.test(cardOf(x).rule_text || '')) return;
           const para = paraOf(cardOf(x), re);
+          if (para && /ゲームに勝利する/.test(para)) return;   // 勝利判定はエンジンが自動で行う（大日本沿海輿地全図など）
           if (which === 'mainStart' && para && !humanAutoPlan(G, cardOf(x), para)) {
             // 選ぶものがある能力：対象がいて操作できるときだけ、効果アシストに出す（冨嶽三十六景・モナ・リザ・阿弥陀堂・安宅船・浪士集う長屋など）
             if (mainStartActionable(G, pi, x, normTxt(para))) abilityFx(G, pi, cardOf(x), which, x, para);
@@ -4215,7 +4228,7 @@
       declareAttack, declareBlocks, cpuAutoBlock, cpuStep, cpuChooseBlocks,
       manualNoIjin, manualEquip, manualUnequip, manualState, isIndestructible, annaOnField, eligibleAttackers, eligibleBlockers, requiredBlockers, canBlockAttacker, ijinUnblockable,
       playProblems, summonInfo, manaInfo, parseCard, kwOf, powerOf, attackPowerOf, blockPowerOf, canAct,
-      manualMove, manualTap, manualFlip, manualDraw, manualMill, manualRights, manualGuardianFromDeck, manualDestroy, manualPower,
+      manualMove, manualTap, manualFlip, manualDraw, manualMill, manualRights, manualGuardianFromDeck, manualDestroy, manualPower, manualWin, winCardsOn,
       arenaOn, triggerInfo, resolveAnna, resolvePending,
       effectPlan, cpuChooseAttack, equipCandidates, mulligan, resolveDeferred, tonkoOptions, useTonko, humanAutoPlan, endPhaseChoices, peekTop, resolveSteam, resolveSanso
     };

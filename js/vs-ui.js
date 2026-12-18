@@ -1365,7 +1365,17 @@
       { label: 'CPUの山札の上から1枚を墓地へ', fn: () => run(ENG.manualMill(G, 1, 1)) },
       { label: 'CPUの山札の上から1枚をガーディアンに追加', fn: () => run(ENG.manualGuardianFromDeck(G, 1)) },
       { label: 'CPUが1枚ドロー', fn: () => run(ENG.manualDraw(G, 1, 1)) },
-      { label: 'あなたの山札の上から1枚を墓地へ', fn: () => run(ENG.manualMill(G, 0, 1)) }
+      { label: 'あなたの山札の上から1枚を墓地へ', fn: () => run(ENG.manualMill(G, 0, 1)) },
+      '-',
+      // カード効果による勝利（大日本沿海輿地全図など）。押し間違えないよう確認してから
+      ...[0, 1].map(q => {
+        const cards = ENG.winCardsOn(G, q), who = q === 0 ? 'あなた' : 'CPU';
+        const by = cards.join('・');
+        return { label: `🏆 ${who}がゲームに勝利する（${by ? by + 'の' : 'カードの'}効果）…`, fn: () => {
+          if (!confirm(`${who}が${by ? by + 'の' : 'カードの'}効果でゲームに勝利します。よろしいですか？`)) return;
+          run(ENG.manualWin(G, q, by));
+        } };
+      })
     ], anchor);
   }
 
