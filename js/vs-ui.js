@@ -26,6 +26,16 @@
   function saveStats(list) {
     try { localStorage.setItem(STATS_KEY, JSON.stringify(list.slice(-2000))); } catch (e) { /* 保存できない環境では記録しない */ }
   }
+  // CPUのデッキの「ランダム」：'__rand:all' か '__rand:<弾>'。あなたのデッキと同じものはなるべく避ける
+  const RAND = '__rand:';
+  const isRand = v => typeof v === 'string' && v.startsWith(RAND);
+  const randLabel = v => v === RAND + 'all' ? 'プリセットすべて' : v.slice(RAND.length);
+  function pickRandomDeck(spec, my) {
+    const sr = spec.slice(RAND.length);
+    const pool = PRESET_DECKS.filter(d => sr === 'all' || (d.series || 'その他') === sr);
+    const list = pool.filter(d => d.key !== my).length ? pool.filter(d => d.key !== my) : pool;
+    return list.length ? list[Math.floor(Math.random() * list.length)].key : null;
+  }
   function deckLabel(key) {
     const d = (typeof getDeckByKey === 'function') ? getDeckByKey(key) : null;
     return (d && d.name && !(typeof state !== 'undefined' && state.decks && state.decks[key])) ? `${typeof PRESET_PREFIX === 'string' ? PRESET_PREFIX : ''}${d.name}` : key;
@@ -90,6 +100,11 @@
         const o = el('option', '', '（あなたと同じデッキ）');
         o.value = '';
         sel.appendChild(o);
+        // ランダム：プリセットから抽選（全部／弾ごと）。どのデッキかは対戦が終わるまでひみつ
+        const g = document.createElement('optgroup'); g.label = 'ランダム（プリセットから抽選）';
+        const r = el('option', '', '🎲 ランダム（プリセットすべて）'); r.value = RAND + 'all'; g.appendChild(r);
+        [...new Set(PRESET_DECKS.map(d => d.series || 'その他'))].forEach(sr => { const o2 = el('option', '', `🎲 ランダム（${sr}）`); o2.value = RAND + sr; g.appendChild(o2); });
+        sel.appendChild(g);
       }
       fillDeckOptions(sel, true);   // 保存済み → プリセット の順
       if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
@@ -111,12 +126,13 @@
   $('vsStart').addEventListener('click', () => {
     const my = $('vsMyDeck').value;
     if (!my || !getDeckByKey(my)) { alert('あなたのデッキを選んでください（先にデッキ構築で保存してください）'); return; }
-    const cpu = $('vsCpuDeck').value || my;
+    const spec = $('vsCpuDeck').value;
+    const cpu = isRand(spec) ? pickRandomDeck(spec, my) : (spec || my);
     if (!getDeckByKey(cpu)) { alert('CPUのデッキが見つかりません'); return; }
     const total = d => Object.values(d.cards).reduce((a, b) => a + b, 0);
     if (total(getDeckByKey(my)) < 10 || total(getDeckByKey(cpu)) < 10) { alert('手札6枚＋ガーディアン4枚を用意するため、10枚以上のデッキが必要です'); return; }
     const sel = document.querySelector('#vsFirst .chip-toggle.is-active').dataset.val;
-    startMatch(my, cpu, sel);
+    startMatch(my, cpu, sel, isRand(spec) ? spec : null);
   });
   // オプション：手札の引き直し（ON/OFF はブラウザに保存）
   const MULL_KEY = 'ijinden-vs-mulligan';
@@ -145,11 +161,13 @@
   const KEY_FX = new Set(['dive', 'turn', 'cputurn', 'attack', 'destroy', 'nodestroy', 'legacy', 'win']);
   const fxShow = kind => { const lv = fxLevel(); return lv === 'all' || kind === 'win' || (lv === 'key' && KEY_FX.has(kind)); };
   /* 対戦を始める（再戦でも使う）。sel: 'first' | 'second' | 'random' */
-  function startMatch(my, cpu, sel) {
+  function startMatch(my, cpu, sel, randSpec) {
     const first = sel === 'first' ? 0 : sel === 'second' ? 1 : (Math.random() < 0.5 ? 0 : 1);
     closeMenu();
-    VS.deckKeys = { my, cpu, sel };
+    VS.deckKeys = { my, cpu, sel, randSpec: randSpec || null };
+    VS.cpuRevealed = false;
     VS.G = ENG.newGame(getDeckByKey(my).cards, getDeckByKey(cpu).cards, first, [1], { mulligan: mullOn() });
+    if (randSpec) ENG.addLog(VS.G, `CPUのデッキ：🎲 ランダム（${randLabel(randSpec)}）から抽選しました。どのデッキかは対戦が終わったら公開します`);
     { const fb = document.getElementById('vsFeed'); if (fb) fb.innerHTML = ''; }   // 前の対戦の履歴を消す
     VS.mode = 'normal'; VS.selAtk = new Set(); VS.selBlocker = null; VS.assign = {}; VS.busy = false; VS.flashMsg = ''; VS.legacy = []; VS.annaSel = new Set(); VS.trig = null; VS.afterAnna = null; VS.afterLegacy = null; VS.endPhase = null; VS.assist = []; VS.assistTurn = 0; fxCursor = 0;
     $('vsSetupPanel').style.display = 'none';
@@ -175,14 +193,16 @@
     const k = VS.deckKeys;
     if (!k || !getDeckByKey(k.my) || !getDeckByKey(k.cpu)) { endGame(); return; }
     if (VS.G && VS.G.winner === null && !confirm('対戦中です。この対戦をやめて、同じデッキで最初からやり直しますか？')) return;
-    startMatch(k.my, k.cpu, k.sel || 'random');
+    startMatch(k.my, k.cpu, k.sel || 'random', k.randSpec);
   }
 
   /* ---------- CPU同士で100戦（デッキ評価）。画面が固まらないよう、少しずつ進める ---------- */
   $('vsSim').addEventListener('click', () => {
-    const my = $('vsMyDeck').value, cpu = $('vsCpuDeck').value || my;
-    const A = getDeckByKey(my), B = getDeckByKey(cpu);
-    if (!A || !B) { alert('デッキを選んでください'); return; }
+    const my = $('vsMyDeck').value, spec = $('vsCpuDeck').value, rnd = isRand(spec), cpu = rnd ? pickRandomDeck(spec, my) : (spec || my);
+    const A = getDeckByKey(my), B0 = getDeckByKey(cpu);
+    if (!A || !B0) { alert('デッキを選んでください'); return; }
+    const B = rnd ? Object.assign({}, B0, { name: `🎲 ランダム（${randLabel(spec)}）` }) : B0;
+    const pickB = () => rnd ? getDeckByKey(pickRandomDeck(spec, my)) : B;   // ランダムなら1戦ごとに抽選
     const total = d => Object.values(d.cards).reduce((a, b) => a + b, 0);
     if (total(A) < 10 || total(B) < 10) { alert('10枚以上のデッキが必要です'); return; }
     const N = 100, SIM = IjindenEngine.create(CARDS_BY_ID);
@@ -193,7 +213,8 @@
     const nameA = (A.name || '').replace(/^★/, ''), nameB = (B.name || '').replace(/^★/, '');
     const one = g => {
       const aSeat = g % 2, first = Math.floor(g / 2) % 2;   // 席と先攻を均等に入れ替える
-      const decks = aSeat === 0 ? [A, B] : [B, A];
+      const BB = pickB();
+      const decks = aSeat === 0 ? [A, BB] : [BB, A];
       const G = SIM.newGame(decks[0].cards, decks[1].cards, first, [0, 1]);
       let steps = 0;
       while (G.winner === null && G.turn <= 120 && steps++ < 20000) { const r = SIM.cpuStep(G); if (r === 'idle' || r === 'await_block') break; }
@@ -524,7 +545,11 @@
     const G = VS.G;
     if (!G) return;
     closeMenu();
-    if (G.winner !== null && !G.recorded) { G.recorded = true; recordResult(G); }   // 決着したら戦績に1回だけ記録
+    if (G.winner !== null && !G.recorded) { G.recorded = true; recordResult(G); }
+    if (G.winner !== null && VS.deckKeys && VS.deckKeys.randSpec && !VS.cpuRevealed) {   // ランダムで選んだCPUのデッキを公開
+      VS.cpuRevealed = true;
+      ENG.addLog(G, `🎲 CPUのデッキは「${deckLabel(VS.deckKeys.cpu)}」でした`);
+    }   // 決着したら戦績に1回だけ記録
     if (VS.assistTurn !== G.turn) { VS.assist = []; VS.assistTurn = G.turn; }   // ターンが変わったら効果アシストを片付ける
     VS.destroyedNow = new Set(); VS.explainedBy = new Set();
     if (G.fx && G.fx.length) playFx(G, G.fx.splice(0));
@@ -574,6 +599,10 @@
     const myTurn = G.winner === null && G.current === 0 && !VS.busy;
     if (G.winner !== null) {
       btn('再戦（同じデッキ）', 'btn-primary', rematch);
+      if (VS.deckKeys && VS.deckKeys.randSpec) btn('🎲 別のランダムデッキで再戦', 'btn-ghost', () => {
+        const k = VS.deckKeys, cpu = pickRandomDeck(k.randSpec, k.my);
+        if (cpu) startMatch(k.my, cpu, k.sel || 'random', k.randSpec);
+      });
       btn('準備画面へ戻る', 'btn-ghost', endGame);
     } else if (VS.mode === 'attack') {
       btn(`アタック確定（${VS.selAtk.size}体）`, 'btn-primary', confirmAttack, VS.selAtk.size === 0);
@@ -883,6 +912,7 @@
       b.classList.add(G.winner === 0 ? 'is-win' : 'is-lose');
       lines.push(G.winner === 0 ? '🎉 あなたの勝利！' : 'CPUの勝利…');
       lines.push(G.winReason);
+      if (VS.deckKeys && VS.deckKeys.randSpec) lines.push(`🎲 CPUのデッキは「${deckLabel(VS.deckKeys.cpu)}」でした`);
     } else if (VS.mode === 'endphase') {
       lines.push('🌙 エンドフェイズ：ターンを終える前に、下の能力を処理できます。処理し終えたら上の「ターンを終える」。');
     } else if (VS.mode === 'mulligan') {
